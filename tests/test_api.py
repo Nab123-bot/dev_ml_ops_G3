@@ -81,3 +81,53 @@ def test_predict_success_with_fixture(client):
     body = r.json()
     assert len(body["predictions"]) == 24
     assert body["model_version"] == "v1-test-fixture"
+
+
+def test_predict_batch_preserves_order(client):
+    model_service._champion = None
+    payload = {
+        "requests": [
+            {"building_id": "B01", "forecast_date": "2026-12-22", "unit": "kWh",
+             "history": [{"timestamp": "2026-12-21T23:00:00", "consumption": 10.5}]},
+            {"building_id": "B02", "forecast_date": "2026-12-22", "unit": "invalid",
+             "history": [{"timestamp": "2026-12-21T23:00:00", "consumption": 10.5}]},
+        ]
+    }
+    r = client.post("/predict/batch", json=payload)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 2
+    assert [item["index"] for item in body["results"]] == [0, 1]
+    assert body["results"][0]["status"] == "error"
+    assert body["results"][1]["status"] == "error"
+
+
+def test_invalid_unit_422(client):
+    mock_model = MagicMock()
+    mock_model.version = "1"
+    model_service._champion = mock_model
+    r = client.post("/predict", json={
+        "building_id": "B01",
+        "forecast_date": "2026-12-22",
+        "unit": "MW",
+        "history": [{"timestamp": "2026-12-21T23:00:00", "consumption": 10.5}],
+    })
+    assert r.status_code == 422
+
+
+def test_quantile_incoherence_500(client):
+    mock_model = MagicMock()
+    mock_model.version = "1"
+    mock_model.forecast_day.return_value = pd.DataFrame([
+        {"timestamp": f"2026-12-22T{h:02d}:00:00", "prediction": 10, "q10": 12,
+         "q50": 11, "q90": 10}
+        for h in range(24)
+    ])
+    model_service._champion = mock_model
+    r = client.post("/predict", json={
+        "building_id": "B01",
+        "forecast_date": "2026-12-22",
+        "unit": "kWh",
+        "history": [{"timestamp": "2026-12-21T23:00:00", "consumption": 10.5}],
+    })
+    assert r.status_code == 500
