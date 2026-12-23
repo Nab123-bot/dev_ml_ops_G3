@@ -33,8 +33,25 @@ class ModelMetricsResponse(BaseModel):
 
 class HistoryPoint(BaseModel):
     timestamp: datetime
-    consumption: float
-    temperature: Optional[float] = None
+    consumption: Optional[float] = None
+    meter_reading: Optional[float] = Field(default=None, ge=0)
+    building_id: Optional[str] = None
+    site_id: Optional[str] = None
+    air_temperature: Optional[float] = None
+    dew_temperature: Optional[float] = None
+    sea_level_pressure: Optional[float] = None
+    wind_direction: Optional[float] = None
+    wind_speed: Optional[float] = None
+    precipDepth1HR: Optional[float] = None
+    cloudCoverage: Optional[float] = None
+    primaryspaceusage: Optional[str] = None
+    sqm: Optional[float] = None
+    yearbuilt: Optional[float] = None
+    numberoffloors: Optional[float] = None
+
+    @property
+    def effective_reading(self) -> Optional[float]:
+        return self.meter_reading if self.meter_reading is not None else self.consumption
 
 
 class PredictRequest(BaseModel):

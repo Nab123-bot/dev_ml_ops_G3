@@ -19,6 +19,22 @@ def _validate_no_future_leakage(request: PredictRequest) -> None:
                 ),
             )
 
+    if len(request.history) > 5000:
+        raise HTTPException(status_code=422, detail="Historique supérieur à la taille maximale autorisée.")
+    if len({point.timestamp.replace(tzinfo=None) for point in request.history}) != len(request.history):
+        raise HTTPException(status_code=422, detail="L'historique contient des horodatages dupliqués.")
+    if len(request.history) < 1:
+        raise HTTPException(status_code=422, detail="Historique insuffisant.")
+    for point in request.history:
+        if point.building_id is not None and point.building_id != request.building_id:
+            raise HTTPException(
+                status_code=422,
+                detail="L'historique contient un identifiant de bâtiment différent de la demande.",
+            )
+        reading = point.meter_reading if point.meter_reading is not None else point.consumption
+        if reading is not None and (not pd.notna(reading) or reading < 0):
+            raise HTTPException(status_code=422, detail="meter_reading doit être positif ou nul.")
+
 
 def predict_single_day(request: PredictRequest) -> PredictResponse:
     if request.unit != settings.energy_unit:
@@ -35,9 +51,29 @@ def predict_single_day(request: PredictRequest) -> PredictResponse:
         raise HTTPException(status_code=503, detail=str(exc))
 
     history_df = pd.DataFrame([p.model_dump() for p in request.history])
+    if "meter_reading" not in history_df:
+        history_df["meter_reading"] = pd.NA
+    consumption = history_df["consumption"] if "consumption" in history_df else pd.Series(
+        pd.NA, index=history_df.index
+    )
+    history_df["meter_reading"] = pd.to_numeric(
+        history_df["meter_reading"].where(history_df["meter_reading"].notna(), consumption),
+        errors="coerce",
+    )
+    history_df["building_id"] = history_df.get(
+        "building_id", pd.Series(request.building_id, index=history_df.index)
+    ).fillna(request.building_id)
+    history_df = history_df.rename(columns={"timestamp": "timestamp"})
     history_df = history_df.sort_values("timestamp").reset_index(drop=True)
 
-    raw_forecast = champion.forecast_day(history_df, str(request.forecast_date))
+    try:
+        raw_forecast = champion.forecast_day(history_df, str(request.forecast_date))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger = __import__("logging").getLogger("energyflow.prediction")
+        logger.exception("Échec interne du modèle")
+        raise HTTPException(status_code=500, detail="Erreur interne pendant la prévision.")
     version = str(getattr(champion, "version", "unknown"))
 
     rows = (
@@ -67,6 +103,12 @@ def predict_single_day(request: PredictRequest) -> PredictResponse:
                 model_version=version,
                 unit=settings.energy_unit,
             )
+        )
+
+    if len(predictions) != settings.forecast_horizon_hours:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Le modèle a retourné {len(predictions)} heures au lieu de {settings.forecast_horizon_hours}.",
         )
 
     return PredictResponse(

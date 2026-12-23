@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 import logging
 import time
 import uuid
+import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from api.config import settings
@@ -102,12 +104,20 @@ def model_info():
         champion = model_service.get_model()
     except ModelUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+    model = getattr(champion, "model", None)
+    algorithm = "unknown"
+    if isinstance(model, (list, tuple)):
+        algorithm = type(model[-1]).__name__
+    elif hasattr(model, "steps") and model.steps:
+        algorithm = type(model.steps[-1][1]).__name__
+    elif model is not None:
+        algorithm = type(model).__name__
     return ModelInfoResponse(
         model_name=settings.mlflow_model_name,
         champion_version=str(getattr(champion, "version", "unknown")),
-        algorithm=str(getattr(champion, "algorithm", "unknown")),
-        training_date=getattr(champion, "training_date", None),
-        mlflow_run_id=getattr(champion, "run_id", None),
+        algorithm=algorithm,
+        training_date=(getattr(champion, "metrics", {}) or {}).get("training_date"),
+        mlflow_run_id=(getattr(champion, "metrics", {}) or {}).get("run_id"),
         forecast_horizon_hours=settings.forecast_horizon_hours,
         unit=settings.energy_unit,
     )
@@ -120,10 +130,31 @@ def model_metrics():
     except ModelUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     metrics = getattr(champion, "metrics", {}) or {}
+    validation = {
+        key: value for key, value in metrics.items()
+        if key.startswith("val_")
+    }
+    test = {
+        key: value for key, value in metrics.items()
+        if key.startswith("test_")
+    }
+    baseline_improvement = {
+        key: value for key, value in metrics.items()
+        if "baseline" in key or "gain" in key
+    }
+    # Flat contracts also expose the public names used by the API.
+    for source_key, target_key in (
+        ("val_mae", "mae"), ("val_rmse", "rmse"), ("val_r2", "r2"),
+        ("test_mae", "mae"), ("test_rmse", "rmse"), ("test_r2", "r2"),
+        ("val_coverage", "coverage"), ("test_coverage", "coverage"),
+        ("val_pinball", "pinball_loss"), ("test_pinball", "pinball_loss"),
+    ):
+        if source_key in metrics:
+            (validation if source_key.startswith("val_") else test)[target_key] = metrics[source_key]
     return ModelMetricsResponse(
-        validation=metrics.get("validation", {}),
-        test=metrics.get("test", {}),
-        baseline_improvement=metrics.get("baseline_improvement", {}),
+        validation=metrics.get("validation", validation),
+        test=metrics.get("test", test),
+        baseline_improvement=metrics.get("baseline_improvement", baseline_improvement),
     )
 
 
@@ -141,7 +172,12 @@ def model_schema():
 
 @app.get("/buildings", tags=["Data"])
 def list_buildings():
-    return {"buildings": []}
+    try:
+        champion = model_service.get_model()
+    except ModelUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    buildings = sorted(str(value) for value in champion.known_buildings)
+    return {"buildings": buildings}
 
 
 @app.get("/data/history", tags=["Data"])
@@ -152,13 +188,56 @@ def get_history(
     limit: int = Query(500, ge=1, le=5000),
     offset: int = Query(0, ge=0),
 ):
+    try:
+        champion = model_service.get_model()
+    except ModelUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    known = {str(value) for value in champion.known_buildings}
+    if known and building_id not in known:
+        raise HTTPException(status_code=404, detail=f"Bâtiment '{building_id}' introuvable.")
+
+    sys_path = Path(__file__).resolve().parent.parent / "projet"
+    if str(sys_path) not in __import__("sys").path:
+        __import__("sys").path.insert(0, str(sys_path))
+    from monprojet import config
+
+    data_path = Path(config.DATA_PATH)
+    if not data_path.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Aucune source historique locale n'est disponible.",
+        )
+    frame = pd.read_parquet(data_path) if data_path.suffix == ".parquet" else pd.read_csv(data_path)
+    frame = frame.loc[frame["building_id"].astype(str) == building_id].copy()
+    if start_date:
+        try:
+            frame = frame.loc[pd.to_datetime(frame["timestamp"]) >= pd.Timestamp(start_date)]
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=f"Période invalide: {exc}")
+    if end_date:
+        try:
+            frame = frame.loc[pd.to_datetime(frame["timestamp"]) <= pd.Timestamp(end_date)]
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=f"Période invalide: {exc}")
+    frame = frame.sort_values("timestamp")
+    total = len(frame)
+    frame = frame.iloc[offset:offset + limit]
+    data = [
+        {
+            "timestamp": str(row["timestamp"]),
+            "consumption": row.get("meter_reading"),
+            "temperature": row.get("air_temperature"),
+        }
+        for _, row in frame.iterrows()
+    ]
     return {
         "building_id": building_id,
         "start_date": start_date,
         "end_date": end_date,
         "limit": limit,
         "offset": offset,
-        "data": [],
+        "total": total,
+        "data": data,
     }
 
 

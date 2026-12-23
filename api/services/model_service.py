@@ -33,6 +33,12 @@ class ModelService:
             champion = load_model()
             if champion is None:
                 raise ModelUnavailableError("load_model() a retourné None.")
+            if not hasattr(champion, "forecast_day"):
+                raise ModelUnavailableError("Le modèle approuvé ne fournit pas forecast_day().")
+            if not getattr(champion, "input_schema", None):
+                raise ModelUnavailableError("Le contrat d'entrée du modèle approuvé est absent.")
+            if not getattr(champion, "output_schema", None):
+                raise ModelUnavailableError("Le contrat de sortie du modèle approuvé est absent.")
             self._champion = champion
             self._last_error = None
             logger.info(
