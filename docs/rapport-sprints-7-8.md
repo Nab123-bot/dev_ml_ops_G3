@@ -21,9 +21,42 @@ Mettre en place l'architecture applicative locale de la plateforme **EnergyFlow 
 - **Chemin d'import du registre MLflow** : ajout prioritaire de `projet/` dans `sys.path` afin de charger `projet/monprojet/mlops/registry.py` à la place de l'ancien dossier `monprojet/` à la racine.
 
 ## 4. Résultats de validation
-- **Tests automatisés** : `python -m pytest tests/test_api.py -v` → **5 passed**.
+- **Tests automatisés** : `python -m pytest -v` sous Python 3.12 → **16 passed**.
 - **API FastAPI (`http://127.0.0.1:8000`)** :
   - `GET /health` → `200 OK`
   - `GET /ready` → `503 Service Unavailable` (`Modèle champion indisponible.`, normal sur une base MLflow locale vide sans champion promu)
   - Documentation interactive disponible sur `http://127.0.0.1:8000/docs`.
 - **Dashboard Streamlit (`http://localhost:8501`)** : pages *Model Registry* et *Model Performance* opérationnelles avec gestion propre du code `HTTP 503`.
+
+## 5. Livrables complémentaires
+- `docs/api-guide.md`
+- `docs/api-contract.md`
+- `docs/dashboard-guide.md`
+- `.env.example`
+- Contrat OpenAPI disponible dynamiquement sur `/openapi.json` et `/docs`.
+
+## 6. État réel du modèle
+Le registre MLflow restauré contient `EnergyFlow-Forecaster`, versions 1 et 2,
+avec `champion` promu sur la version 2. Un chargement réel a été validé sur MLflow
+localhost:5001 et FastAPI localhost:8000. L'algorithme chargé est `RandomForestRegressor`.
+
+Exemple réel vérifié pour `Panther_education_Jerome`, 2017-09-18 :
+- HTTP 200
+- 24 lignes retournées
+- première heure : prediction `413.098021`, Q10 `364.215090`, Q50 `377.221775`, Q90 `390.414285`
+- dernière heure : prediction `436.469163`, Q10 `365.218852`, Q50 `389.776196`, Q90 `431.890240`
+- temps de réponse observé : `5.573 s` pour le premier chargement/appel intégral
+
+Lorsqu'il est absent ou injoignable, `/ready` et les endpoints dépendants du modèle retournent
+HTTP 503. Les tests isolés utilisent des mocks uniquement dans [tests/test_api.py](/Volumes/Lexar/dev_ml_ops_G3/tests/test_api.py).
+
+## 7. Stockage et lancement
+- MLflow : base SQLite locale `mlflow.db`, port 5000.
+- FastAPI : port 8000.
+- Streamlit : port 8501.
+- Aucun Docker Compose global ni CI/CD n'a été ajouté.
+
+## 8. Anomalies restantes
+- Python 3.14 est incompatible avec certains wheels de la pile MLflow/PyArrow; utiliser Python 3.12.
+- Historique BDG2 réel et champion réel à confirmer/promouvoir par l'équipe MLOps avant validation réelle.
+- Le rapport peut rester sans captures tant qu'un exemple réel vérifiable n'est pas disponible.
