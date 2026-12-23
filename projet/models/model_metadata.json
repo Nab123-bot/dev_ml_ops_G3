@@ -1,0 +1,60 @@
+{
+  "seed": 42,
+  "python": "3.12.12",
+  "data": "energy_hourly.parquet",
+  "sha256": "a880ba7c8fc808d8c8f8f66aafa3066760b05a02e9267cb08d2878d1da888f15",
+  "split": [
+    {
+      "rows": 90419,
+      "start": "2016-01-02 13:00:00",
+      "end": "2017-06-04 23:00:00"
+    },
+    {
+      "rows": 25143,
+      "start": "2017-06-05 00:00:00",
+      "end": "2017-09-17 23:00:00"
+    },
+    {
+      "rows": 25192,
+      "start": "2017-09-18 00:00:00",
+      "end": "2017-12-31 23:00:00"
+    }
+  ],
+  "tuning": {
+    "random_forest": {
+      "params": {
+        "modele__n_estimators": 100,
+        "modele__min_samples_split": 5,
+        "modele__min_samples_leaf": 4,
+        "modele__max_depth": null
+      },
+      "cv_mae": 6.638983595841644,
+      "std": 0.7118132743322121
+    },
+    "xgboost": {
+      "params": {
+        "modele__subsample": 1.0,
+        "modele__n_estimators": 150,
+        "modele__max_depth": 6,
+        "modele__learning_rate": 0.2,
+        "modele__colsample_bytree": 0.9
+      },
+      "cv_mae": 7.478565216064453,
+      "std": 1.0725646180254884
+    },
+    "lightgbm": {
+      "params": {
+        "modele__subsample": 0.7,
+        "modele__n_estimators": 150,
+        "modele__max_depth": 10,
+        "modele__learning_rate": 0.03,
+        "modele__colsample_bytree": 0.7
+      },
+      "cv_mae": 6.904014524270036,
+      "std": 0.7002849105243532
+    }
+  },
+  "best": "random_forest",
+  "seconds": 71.97156233400074,
+  "peak_working_set_mb": null
+}

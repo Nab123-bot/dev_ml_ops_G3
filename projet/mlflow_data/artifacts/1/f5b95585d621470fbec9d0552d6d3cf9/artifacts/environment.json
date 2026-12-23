@@ -1,0 +1,11 @@
+{
+  "mlflow": "3.19.0",
+  "numpy": "2.4.4",
+  "pandas": "3.0.2",
+  "scikit-learn": "1.8.0",
+  "xgboost": "3.4.1",
+  "lightgbm": "4.6.0",
+  "joblib": "1.5.3",
+  "pyarrow": "23.0.1",
+  "dvc": "3.67.1"
+}
