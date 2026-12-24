@@ -1,0 +1,395 @@
+schema: '2.0'
+stages:
+  ingest:
+    cmd: python scripts/download_data.py
+    deps:
+    - path: monprojet/config.py
+      hash: md5
+      md5: c1d5576260641275b71c65ca85b2361c
+      size: 1963
+    - path: scripts/download_data.py
+      hash: md5
+      md5: 607d217933e9108a1dec184129ace070
+      size: 2018
+    outs:
+    - path: data/raw/electricity_cleaned.csv
+      hash: md5
+      md5: 4228f640f6df8d04c41f4db7a483bfcc
+      size: 174977911
+    - path: data/raw/metadata.csv
+      hash: md5
+      md5: fa54175eb4715187adeb51140afb8410
+      size: 272024
+    - path: data/raw/weather.csv
+      hash: md5
+      md5: 87f72fcb3ea4ec2814cf9d8c77abd576
+      size: 19457782
+  validate:
+    cmd: python -m monprojet.mlops.pipeline validate
+    deps:
+    - path: data/raw/electricity_cleaned.csv
+      hash: md5
+      md5: 4228f640f6df8d04c41f4db7a483bfcc
+      size: 174977911
+    - path: data/raw/metadata.csv
+      hash: md5
+      md5: fa54175eb4715187adeb51140afb8410
+      size: 272024
+    - path: data/raw/weather.csv
+      hash: md5
+      md5: 87f72fcb3ea4ec2814cf9d8c77abd576
+      size: 19457782
+    - path: monprojet/config.py
+      hash: md5
+      md5: c1d5576260641275b71c65ca85b2361c
+      size: 1963
+    - path: monprojet/mlops/pipeline.py
+      hash: md5
+      md5: 187e8297ba3c1a68c2260582f053a750
+      size: 6759
+    - path: monprojet/mlops/tracking.py
+      hash: md5
+      md5: c8a8e9a2819e6ae7e69aaa9ae06c8a36
+      size: 7929
+    outs:
+    - path: reports/raw_validation.json
+      hash: md5
+      md5: 02d0cce00aa477f9a62b48f600c48bdb
+      size: 691
+  prepare:
+    cmd: python scripts/prepare_data.py
+    deps:
+    - path: data/raw/electricity_cleaned.csv
+      hash: md5
+      md5: 4228f640f6df8d04c41f4db7a483bfcc
+      size: 174977911
+    - path: data/raw/metadata.csv
+      hash: md5
+      md5: fa54175eb4715187adeb51140afb8410
+      size: 272024
+    - path: data/raw/weather.csv
+      hash: md5
+      md5: 87f72fcb3ea4ec2814cf9d8c77abd576
+      size: 19457782
+    - path: monprojet/cleaning.py
+      hash: md5
+      md5: ef7e711601de9c27b6a4b30c1652c324
+      size: 1294
+    - path: monprojet/config.py
+      hash: md5
+      md5: c1d5576260641275b71c65ca85b2361c
+      size: 1963
+    - path: monprojet/ingestion.py
+      hash: md5
+      md5: bc86feb616dc8debf910e0bc7984689b
+      size: 1539
+    - path: monprojet/quality_report.py
+      hash: md5
+      md5: dc67eb5a4b4d9438f3990399980f58d8
+      size: 1098
+    - path: monprojet/validation.py
+      hash: md5
+      md5: 88c78ee8dfe9fb81465cb797ec66cdaa
+      size: 961
+    - path: reports/raw_validation.json
+      hash: md5
+      md5: 02d0cce00aa477f9a62b48f600c48bdb
+      size: 691
+    - path: scripts/prepare_data.py
+      hash: md5
+      md5: a6522c3857c6b0989847d3ae4d95a60f
+      size: 3870
+    params:
+      params.yaml:
+        data:
+          building_limit: 10
+          buildings: []
+          chunk_size: 2000
+    outs:
+    - path: data/interim/electricity_harmonized.parquet
+      hash: md5
+      md5: 1b2e89c85efe9f0b1a81df211ddf79e2
+      size: 839104
+    - path: data/processed/energy_hourly.parquet
+      hash: md5
+      md5: ab233569ef2603dfff3d8b997cac9a15
+      size: 1534665
+    - path: data/processed/quality_report.json
+      hash: md5
+      md5: 326edbf6a48fa3f1c0b7ed73a3d9e4e0
+      size: 1562
+  features:
+    cmd: python -m monprojet.mlops.pipeline features
+    deps:
+    - path: data/processed/energy_hourly.parquet
+      hash: md5
+      md5: ab233569ef2603dfff3d8b997cac9a15
+      size: 1534665
+    - path: monprojet/config.py
+      hash: md5
+      md5: c1d5576260641275b71c65ca85b2361c
+      size: 1963
+    - path: monprojet/data.py
+      hash: md5
+      md5: 0b664dfb588c0c1c98a467bc8a31e757
+      size: 4003
+    - path: monprojet/features.py
+      hash: md5
+      md5: 4d6c2f985104298082ee80b5db97b78b
+      size: 3709
+    - path: monprojet/mlops/pipeline.py
+      hash: md5
+      md5: 187e8297ba3c1a68c2260582f053a750
+      size: 6759
+    outs:
+    - path: data/processed/features.parquet
+      hash: md5
+      md5: 09c731816ce4fe82ec55f80ec9229b93
+      size: 3406696
+  train:
+    cmd: python -m monprojet.mlops.pipeline train
+    deps:
+    - path: data/processed/energy_hourly.parquet
+      hash: md5
+      md5: ab233569ef2603dfff3d8b997cac9a15
+      size: 1534665
+    - path: data/processed/features.parquet
+      hash: md5
+      md5: 09c731816ce4fe82ec55f80ec9229b93
+      size: 3406696
+    - path: monprojet/baselines.py
+      hash: md5
+      md5: 8b4fd6f163ae89646dfdeef06162cea4
+      size: 681
+    - path: monprojet/config.py
+      hash: md5
+      md5: c1d5576260641275b71c65ca85b2361c
+      size: 1963
+    - path: monprojet/data.py
+      hash: md5
+      md5: 0b664dfb588c0c1c98a467bc8a31e757
+      size: 4003
+    - path: monprojet/evaluate.py
+      hash: md5
+      md5: 6dbbb063473a0fc9c8ca4efdf8e5826c
+      size: 1528
+    - path: monprojet/features.py
+      hash: md5
+      md5: 4d6c2f985104298082ee80b5db97b78b
+      size: 3709
+    - path: monprojet/mlops/pipeline.py
+      hash: md5
+      md5: 187e8297ba3c1a68c2260582f053a750
+      size: 6759
+    - path: monprojet/mlops/tracking.py
+      hash: md5
+      md5: c8a8e9a2819e6ae7e69aaa9ae06c8a36
+      size: 7929
+    - path: monprojet/models.py
+      hash: md5
+      md5: 12ba1401fd8d772cef0dbabb6a95fa19
+      size: 2244
+    - path: monprojet/optimization.py
+      hash: md5
+      md5: f323cfcae19f1e16de3147ade8ee9455
+      size: 1580
+    - path: monprojet/preprocessing.py
+      hash: md5
+      md5: 3c5388ffb53e41f7cf92a95f23756d52
+      size: 1118
+    - path: monprojet/train.py
+      hash: md5
+      md5: 53e3b6c7af6af52b5aa2cd03a54cc11c
+      size: 6442
+    - path: reports/raw_validation.json
+      hash: md5
+      md5: 02d0cce00aa477f9a62b48f600c48bdb
+      size: 691
+    params:
+      params.yaml:
+        mlflow:
+          tracking_uri: http://127.0.0.1:5000
+          experiment_name: EnergyFlow-AI
+          model_name: EnergyFlow-Forecaster
+        project.seed: 42
+        split:
+          validation_size: 0.15
+        training:
+          metric: mae
+          tuning_iterations: 3
+    outs:
+    - path: models/best_params.json
+      hash: md5
+      md5: 4fdf0a42e41bf3b3644f6e98d527a3f8
+      size: 431
+    - path: models/comparison.csv
+      hash: md5
+      md5: e43d40e03162fac89dd24429577cfca7
+      size: 1487
+    - path: models/feature_schema.json
+      hash: md5
+      md5: 06d579d73546d2f844f48e9e4fba96cc
+      size: 1903
+    - path: models/metrics.json
+      hash: md5
+      md5: 71c54e27eba13f1cd7ab35e12f12a4c1
+      size: 6097
+    - path: models/mlflow_run.json
+      hash: md5
+      md5: 919fc7fa4a3b827f6722ae856d7d6d4d
+      size: 46
+    - path: models/model.joblib
+      hash: md5
+      md5: 328b7297b4efdda60f10697c14ba5aeb
+      size: 47919027
+    - path: models/model_metadata.json
+      hash: md5
+      md5: 404f70f59a8e4ff761046d51cedf3694
+      size: 1482
+    - path: models/predictions_test.parquet
+      hash: md5
+      md5: 8dbfe2c7c17414be85d487e72bedb245
+      size: 1107139
+    - path: models/quantiles.joblib
+      hash: md5
+      md5: 0aa218d2eef97e47e2a51ff89d75cac0
+      size: 1790829
+  evaluate:
+    cmd: python -m monprojet.mlops.pipeline evaluate
+    deps:
+    - path: data/processed/energy_hourly.parquet
+      hash: md5
+      md5: ab233569ef2603dfff3d8b997cac9a15
+      size: 1534665
+    - path: models/feature_schema.json
+      hash: md5
+      md5: 06d579d73546d2f844f48e9e4fba96cc
+      size: 1903
+    - path: models/metrics.json
+      hash: md5
+      md5: 71c54e27eba13f1cd7ab35e12f12a4c1
+      size: 6097
+    - path: models/mlflow_run.json
+      hash: md5
+      md5: 919fc7fa4a3b827f6722ae856d7d6d4d
+      size: 46
+    - path: models/model.joblib
+      hash: md5
+      md5: 328b7297b4efdda60f10697c14ba5aeb
+      size: 47919027
+    - path: models/model_metadata.json
+      hash: md5
+      md5: 404f70f59a8e4ff761046d51cedf3694
+      size: 1482
+    - path: models/predictions_test.parquet
+      hash: md5
+      md5: 8dbfe2c7c17414be85d487e72bedb245
+      size: 1107139
+    - path: models/quantiles.joblib
+      hash: md5
+      md5: 0aa218d2eef97e47e2a51ff89d75cac0
+      size: 1790829
+    - path: monprojet/baselines.py
+      hash: md5
+      md5: 8b4fd6f163ae89646dfdeef06162cea4
+      size: 681
+    - path: monprojet/config.py
+      hash: md5
+      md5: c1d5576260641275b71c65ca85b2361c
+      size: 1963
+    - path: monprojet/data.py
+      hash: md5
+      md5: 0b664dfb588c0c1c98a467bc8a31e757
+      size: 4003
+    - path: monprojet/diagnostics.py
+      hash: md5
+      md5: ec6e4484783407f0b3b04e1984db1189
+      size: 4561
+    - path: monprojet/evaluate.py
+      hash: md5
+      md5: 6dbbb063473a0fc9c8ca4efdf8e5826c
+      size: 1528
+    - path: monprojet/features.py
+      hash: md5
+      md5: 4d6c2f985104298082ee80b5db97b78b
+      size: 3709
+    - path: monprojet/mlops/pipeline.py
+      hash: md5
+      md5: 187e8297ba3c1a68c2260582f053a750
+      size: 6759
+    - path: monprojet/mlops/tracking.py
+      hash: md5
+      md5: c8a8e9a2819e6ae7e69aaa9ae06c8a36
+      size: 7929
+    - path: monprojet/predict.py
+      hash: md5
+      md5: 17c288190bee3539afefd617ab5678ac
+      size: 2083
+    - path: monprojet/train.py
+      hash: md5
+      md5: 53e3b6c7af6af52b5aa2cd03a54cc11c
+      size: 6442
+    params:
+      params.yaml:
+        mlflow:
+          tracking_uri: http://127.0.0.1:5000
+          experiment_name: EnergyFlow-AI
+          model_name: EnergyFlow-Forecaster
+        project.seed: 42
+        split:
+          validation_size: 0.15
+    outs:
+    - path: models/forecast_daily.parquet
+      hash: md5
+      md5: 18dfa60e91e791245dd1ec30e2abc9e4
+      size: 995514
+    - path: reports/evaluation.json
+      hash: md5
+      md5: 7bf68c94a72c6d4d6de33b1e9d06b6ec
+      size: 1257
+  register:
+    cmd: python -m monprojet.mlops.pipeline register
+    deps:
+    - path: models/mlflow_run.json
+      hash: md5
+      md5: 919fc7fa4a3b827f6722ae856d7d6d4d
+      size: 46
+    - path: monprojet/config.py
+      hash: md5
+      md5: c1d5576260641275b71c65ca85b2361c
+      size: 1963
+    - path: monprojet/mlops/pipeline.py
+      hash: md5
+      md5: 187e8297ba3c1a68c2260582f053a750
+      size: 6759
+    - path: monprojet/mlops/registry.py
+      hash: md5
+      md5: 3ab1c427870a847ad4f9c7d48ebd013e
+      size: 7879
+    - path: monprojet/mlops/tracking.py
+      hash: md5
+      md5: c8a8e9a2819e6ae7e69aaa9ae06c8a36
+      size: 7929
+    - path: monprojet/mlops/validation.py
+      hash: md5
+      md5: 5c6a0ee145209666f6c6e3ed6765fc96
+      size: 2983
+    - path: reports/evaluation.json
+      hash: md5
+      md5: 7bf68c94a72c6d4d6de33b1e9d06b6ec
+      size: 1257
+    params:
+      params.yaml:
+        acceptance:
+          min_gain_vs_seasonal: 0.1
+          coverage_min: 0.75
+          coverage_max: 0.85
+        mlflow:
+          tracking_uri: http://127.0.0.1:5000
+          experiment_name: EnergyFlow-AI
+          model_name: EnergyFlow-Forecaster
+    outs:
+    - path: reports/decision.json
+      hash: md5
+      md5: 9331e1cbe0c54859894fad4aa6777e10
+      size: 565

@@ -1,0 +1,77 @@
+# Les seuils viennent de l'API (energyflow_threshold) : monitoring/config.yaml pour le technique,
+# params.yaml pour les criteres du modele. Modifier un seuil ne demande pas de toucher ce fichier.
+groups:
+  - name: service
+    rules:
+      - alert: ApiIndisponible
+        expr: up{job="api"} == 0
+        for: 1m   # quatre mesures : ignore un simple redemarrage
+        labels: {severity: critical}
+        annotations:
+          summary: "L'API ne repond plus"
+          action: "docker compose ps ; docker compose logs --tail 100 api"
+
+      - alert: ModeleIndisponible
+        expr: energyflow_model_loaded == 0
+        for: 2m   # laisse deux tentatives de chargement automatique
+        labels: {severity: critical}
+        annotations:
+          summary: "Aucun modele champion charge : /predict repond 503"
+          action: "Verifier MLflow, puis l'alias champion (docs/monitoring-guide.md)"
+
+      - alert: ServiceIndisponible
+        expr: probe_success{job="availability", service!="api"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Service {{ $labels.service }} injoignable"
+          action: "docker compose logs --tail 100 {{ $labels.service }}"
+
+      - alert: TauxErreurEleve
+        expr: |
+          sum(rate(energyflow_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(energyflow_http_requests_total[5m]))
+            > scalar(energyflow_threshold{name="error_rate_max"})
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} des requetes echouent (5xx)"
+          action: "docker compose logs --tail 100 api"
+
+      - alert: LatenceExcessive
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(energyflow_http_request_duration_seconds_bucket{endpoint="/predict"}[5m])))
+            > scalar(energyflow_threshold{name="latency_p95_max_seconds"})
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "p95 de /predict : {{ $value | humanizeDuration }}"
+          action: "Verifier la charge CPU dans Infrastructure Monitoring"
+
+  - name: modele
+    rules:
+      - alert: DeriveDonneesImportante
+        expr: energyflow_data_drift_share > scalar(energyflow_threshold{name="drifted_share_max"})
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} des variables derivent"
+          action: "Lire le rapport ; une derive ne prouve pas une baisse de performance"
+
+      - alert: PerformanceDegradee
+        expr: energyflow_performance_degraded == 1
+        labels: {severity: critical}
+        annotations:
+          summary: "Deterioration confirmee sur valeurs reelles"
+          action: "python -m monitoring.retraining, ou rollback (docs/gouvernance.md)"
+
+      - alert: CouvertureHorsCriteres
+        expr: |
+          (energyflow_performance{metric="coverage"} < scalar(energyflow_threshold{name="coverage_min"})
+            or energyflow_performance{metric="coverage"} > scalar(energyflow_threshold{name="coverage_max"}))
+            and on() (energyflow_performance_matched_hours
+                      >= on() energyflow_threshold{name="min_matched_hours"})
+        labels: {severity: warning}
+        annotations:
+          summary: "Couverture Q10-Q90 de {{ $value | humanizePercentage }}, hors de l'intervalle de params.yaml"
+          action: "Signaler a la personne 2 (calibration des quantiles)"

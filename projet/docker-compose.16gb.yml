@@ -1,0 +1,33 @@
+# Plafonds CPU et memoire pour un poste de 16 Go (Docker Desktop : environ 8 Go alloues a WSL2).
+#   docker compose -f docker-compose.yml -f docker-compose.16gb.yml up -d
+# Services permanents : 3,2 Go au plus, monitoring compris. Les travaux a la demande s'y ajoutent
+# (4 Go). Les mesures qui justifient ces valeurs sont dans docs/rapport-validation-finale.md.
+services:
+  mlflow:
+    mem_limit: 1g
+    cpus: 1.0
+  api:
+    mem_limit: 1g
+    cpus: 2.0
+  frontend:
+    mem_limit: 384m
+    cpus: 1.0
+  prometheus:
+    mem_limit: 256m
+    cpus: 0.5
+  grafana:
+    mem_limit: 384m
+    cpus: 0.5
+  blackbox:
+    mem_limit: 64m
+    cpus: 0.1
+  containers:
+    mem_limit: 128m
+    cpus: 0.3
+  pipeline: &job
+    mem_limit: 4g
+    cpus: 2.0
+  drift: *job
+  retrain: *job
+  ml: *job
+  prepare: *job

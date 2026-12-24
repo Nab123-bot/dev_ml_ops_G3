@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# Pipeline DVC, entrainement, tests, derive et reentrainement (a la demande, jamais au demarrage).
+# Image Python complete : elle contient deja git et libgomp1, necessaires a DVC et a LightGBM.
+FROM python:3.12-bookworm
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg HOME=/tmp \
+    OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    MLFLOW_DISABLE_TELEMETRY=true MLFLOW_DISABLE_AGENT_HINT=1 DVC_NO_ANALYTICS=1 \
+    USER=energyflow LOGNAME=energyflow
+# USER : DVC cherche un nom d'utilisateur, absent pour un UID quelconque.
+WORKDIR /app
+COPY requirements.txt requirements-app.txt ./
+# xgboost s'installe sans ses bibliotheques CUDA, inutiles sur CPU. La variante xgboost-cpu ne convient
+# pas ici : le suivi MLflow enregistre la version du paquet nomme "xgboost".
+RUN --mount=type=secret,id=pip_ca \
+    if [ -s /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi \
+    && grep '^xgboost==' requirements.txt > /tmp/xgboost.txt \
+    && sed -i '/^xgboost==/d' requirements.txt \
+    && pip install --no-cache-dir --no-compile -r requirements-app.txt && pip check \
+    && pip install --no-cache-dir --no-compile --no-deps -r /tmp/xgboost.txt
+
+COPY . .
+RUN mkdir -p data models artifacts reports monitoring_data \
+    && chmod 1777 . data models artifacts reports monitoring_data
+USER 1000:1000
+CMD ["python", "-m", "pytest", "-q"]

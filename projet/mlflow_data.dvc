@@ -1,0 +1,6 @@
+outs:
+- md5: 7d9b273d2c7c9efce19bbfbb7e4a2034.dir
+  size: 197783161
+  nfiles: 45
+  hash: md5
+  path: mlflow_data

@@ -1,0 +1,146 @@
+name: CI EnergyFlow AI
+
+on:
+  pull_request:
+    paths: ["projet/**", ".github/workflows/ci.yml"]
+  push:
+    branches: [main, "feature/**"]
+    paths: ["projet/**", ".github/workflows/ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: projet
+
+env:
+  MLFLOW_DISABLE_TELEMETRY: "true"
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+# Aucun deploiement : les images sont construites et testees, jamais publiees.
+jobs:
+  quality:
+    name: Format, lint, types, securite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: projet/requirements*.txt
+      - run: pip install -r requirements-app.txt
+      - name: Formatage
+        run: ruff format --check .
+      - name: Lint et regles de securite
+        run: ruff check .
+      - name: Types
+        run: mypy monprojet api monitoring
+      - name: Configuration Docker Compose
+        run: |
+          python scripts/init_env.py
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.16gb.yml --profile monitoring --profile jobs config --quiet
+      - name: Configuration et tests unitaires des alertes Prometheus
+        run: |
+          docker run --rm -v "$PWD/monitoring/prometheus:/p:ro" -w /p --entrypoint promtool \
+            prom/prometheus:v3.17.0 check config prometheus.yml
+          docker run --rm -v "$PWD/monitoring/prometheus:/p:ro" -w /p --entrypoint promtool \
+            prom/prometheus:v3.17.0 test rules alerts_test.yml
+      # Informatif : une faille publiee dans une dependance ne doit pas bloquer une PR sans rapport.
+      - name: Vulnerabilites connues des dependances
+        continue-on-error: true
+        run: |
+          mkdir -p reports-ci
+          for name in api frontend mlflow; do
+            pip-audit --require-hashes --disable-pip -r docker/requirements-$name.txt | tee reports-ci/audit-$name.txt
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: audit-dependances
+          path: projet/reports-ci/
+          if-no-files-found: ignore
+
+  tests:
+    name: Tests et couverture
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: projet/requirements*.txt
+      - run: pip install -r requirements-app.txt
+      - name: Tests unitaires
+        run: >
+          python -m pytest -n auto --dist loadfile
+          --ignore tests/test_integration.py --ignore tests/test_end_to_end.py
+          --ignore tests/test_http_server.py --ignore tests/test_reproducibility.py
+          --cov=monprojet --cov=api --cov=monitoring --cov=frontend --cov-report=
+          --junitxml=reports-ci/unitaires.xml
+      - name: Tests d'integration et de bout en bout
+        run: >
+          python -m pytest -n auto --dist loadfile
+          tests/test_integration.py tests/test_end_to_end.py
+          tests/test_http_server.py tests/test_reproducibility.py
+          --cov=monprojet --cov=api --cov=monitoring --cov=frontend --cov-append
+          --cov-report=term-missing --cov-report=html --cov-report=xml --cov-fail-under=85
+          --junitxml=reports-ci/integration.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tests-et-couverture
+          path: |
+            projet/reports-ci/
+            projet/htmlcov/
+            projet/coverage.xml
+          if-no-files-found: ignore
+
+  docker:
+    name: Images et demarrage
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: [quality]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install httpx==0.29.0
+      - name: Construire les images
+        run: |
+          python scripts/init_env.py
+          docker compose build mlflow api frontend
+      - name: Demarrer tous les services avec les limites du profil 16 Go
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.16gb.yml --profile monitoring
+          up -d --wait --wait-timeout 300
+      # Le registre est vide en CI : l'API doit demarrer et signaler clairement l'absence de champion.
+      - name: Tests de demarrage
+        run: python scripts/smoke_test.py --monitoring --allow-no-model
+      - name: Journaux
+        if: always()
+        run: |
+          mkdir -p reports-ci
+          docker compose --profile monitoring ps -a > reports-ci/services.txt
+          docker compose --profile monitoring logs --no-color > reports-ci/services.log
+          docker stats --no-stream > reports-ci/ressources.txt
+          docker image ls > reports-ci/images.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: journaux-docker
+          path: projet/reports-ci/
+          if-no-files-found: ignore
+      - if: always()
+        run: docker compose --profile monitoring down

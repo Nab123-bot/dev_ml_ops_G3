@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+# Serveur MLflow : SQLite et artefacts dans le volume /mlflow. Meme version que requirements.txt.
+FROM python:3.12-slim-bookworm AS build
+COPY docker/requirements-mlflow.txt /tmp/requirements.txt
+RUN --mount=type=secret,id=pip_ca \
+    if [ -s /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi \
+    && python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --no-compile --require-hashes -r /tmp/requirements.txt \
+    && find /opt/venv -type d -name tests -prune -exec rm -rf {} + \
+    && rm -rf /opt/venv/lib/python3.12/site-packages/pip*
+
+FROM python:3.12-slim-bookworm
+ENV PATH=/opt/venv/bin:$PATH HOME=/tmp PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    MLFLOW_DISABLE_TELEMETRY=true MLFLOW_DISABLE_AGENT_HINT=1
+COPY --from=build /opt/venv /opt/venv
+RUN mkdir -p /mlflow && chmod 1777 /mlflow
+WORKDIR /mlflow
+USER 1000:1000
+EXPOSE 5000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
+    CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health', timeout=4)"]
+# Un seul worker : suffisant avec SQLite, et plus economique en memoire.
+CMD ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--workers", "1", \
+     "--backend-store-uri", "sqlite:////mlflow/mlflow.db", \
+     "--artifacts-destination", "file:///mlflow/artifacts"]
