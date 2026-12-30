@@ -1,0 +1,7 @@
+# DVC calcule l'empreinte des fichiers tels qu'ils sont sur le disque : sans fins de ligne LF
+# imposees, dvc.lock serait declare modifie sous Windows (core.autocrlf=true).
+projet/**/*.py text eol=lf
+projet/dvc.yaml text eol=lf
+projet/dvc.lock text eol=lf
+projet/params.yaml text eol=lf
+projet/reports/*.json text eol=lf

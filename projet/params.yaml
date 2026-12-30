@@ -1,0 +1,27 @@
+# Parametres reellement lus par le code (voir monprojet/config.py).
+project:
+  name: energyflow-ai
+  seed: 42
+
+data:
+  building_limit: 10
+  buildings: []          # liste explicite ; vide = les N premiers
+  chunk_size: 2000
+
+split:
+  validation_size: 0.15  # part des jours ; le test a la meme taille (70/15/15)
+
+training:
+  metric: mae
+  tuning_iterations: 3
+
+# Etude de conception, section 5. Appliques au test (rapport) et a la validation (choix MLOps).
+acceptance:
+  min_gain_vs_seasonal: 0.10
+  coverage_min: 0.75
+  coverage_max: 0.85
+
+mlflow:
+  tracking_uri: http://127.0.0.1:5000
+  experiment_name: EnergyFlow-AI
+  model_name: EnergyFlow-Forecaster

@@ -1,0 +1,231 @@
+# EnergyFlow AI. Commandes a lancer depuis projet/ ; creer d'abord .env : python scripts/init_env.py
+#
+#   docker compose up -d                        profil core : MLflow, API, Streamlit
+#   docker compose --profile monitoring up -d   core + Prometheus, Grafana et exporters
+#   docker compose run --rm pipeline            dvc repro (entrainement), uniquement a la demande
+#
+# Les ports ne sont publies que sur BIND_ADDRESS (127.0.0.1 par defaut) : rien n'est visible du reseau.
+name: energyflow
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-user: &user "${APP_UID:-1000}:${APP_GID:-1000}"
+
+# Travaux ponctuels : le depot est monte tel quel, DVC et Git y retrouvent leur historique.
+x-job: &job
+  image: energyflow-ml:py312
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.pipeline
+  user: *user
+  restart: "no"
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  working_dir: /workspace/projet
+  volumes:
+    - ..:/workspace
+  networks: [backend]
+  environment:
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    MLFLOW_EXPERIMENT_NAME: ${MLFLOW_EXPERIMENT_NAME:-EnergyFlow-AI}
+    MLFLOW_MODEL_NAME: ${MLFLOW_MODEL_NAME:-EnergyFlow-Forecaster}
+    API_BASE_URL: http://api:8000
+    API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-}
+    # Le depot monte appartient a l'utilisateur de l'hote : Git doit l'accepter.
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: /workspace
+
+services:
+  mlflow:
+    <<: *service
+    image: energyflow-mlflow:3.19.0
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.mlflow
+    user: *user
+    environment:
+      # MLflow refuse les en-tetes Host inconnus (protection contre le DNS rebinding).
+      MLFLOW_SERVER_ALLOWED_HOSTS: "mlflow:5000,localhost:*,127.0.0.1:*"
+      # Taches d'evaluation LLM inutilisees ici : leurs processus consomment plus de 1 Go.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${MLFLOW_PORT:-5000}:5000"]
+    volumes: ["${MLFLOW_DATA_DIR:-./mlflow_data}:/mlflow"]
+    networks: [backend]
+
+  api:
+    <<: *service
+    image: energyflow-api:1.0.0
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    user: *user
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_MODEL_NAME: ${MLFLOW_MODEL_NAME:-EnergyFlow-Forecaster}
+      API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      MAX_BATCH_SIZE: ${MAX_BATCH_SIZE:-50}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-5000000}
+      MODEL_RETRY_SECONDS: ${MODEL_RETRY_SECONDS:-30}
+      ENERGYFLOW_THRESHOLD_ERROR_RATE_MAX: ${ENERGYFLOW_THRESHOLD_ERROR_RATE_MAX:-}
+      ENERGYFLOW_THRESHOLD_LATENCY_P95_MAX_SECONDS: ${ENERGYFLOW_THRESHOLD_LATENCY_P95_MAX_SECONDS:-}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"]
+    volumes:
+      - ./data:/app/data:ro
+      - ./monitoring_data:/app/monitoring_data
+    networks: [backend, monitoring]
+    depends_on:
+      mlflow: {condition: service_healthy}
+
+  frontend:
+    <<: *service
+    image: energyflow-frontend:1.0.0
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+    user: *user
+    environment:
+      API_BASE_URL: http://api:8000
+      # Liens ouverts par le navigateur, donc vus depuis l'hote.
+      MLFLOW_PUBLIC_URL: ${MLFLOW_PUBLIC_URL:-http://127.0.0.1:5000}
+      GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-http://127.0.0.1:3000}
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${STREAMLIT_PORT:-8501}:8501"]
+    networks: [backend]
+    depends_on:
+      api: {condition: service_healthy}
+
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+      - --storage.tsdb.retention.size=1GB
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"]
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    networks: [monitoring, backend]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.4.1
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?creer .env avec python scripts/init_env.py}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana-dashboards/api.json
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"]
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana-dashboards:ro
+      - grafana_data:/var/lib/grafana
+    networks: [monitoring]
+    depends_on:
+      prometheus: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+
+  # Sondes HTTP de disponibilite. Aucun port publie.
+  blackbox:
+    <<: *service
+    image: prom/blackbox-exporter:v0.30.0
+    profiles: [monitoring]
+    command: [--config.file=/etc/blackbox/blackbox.yml]
+    volumes: ["./monitoring/prometheus:/etc/blackbox:ro"]
+    networks: [monitoring, backend]
+
+  # CPU, memoire et etat des conteneurs. Le socket Docker donne un pouvoir equivalent a root sur la
+  # machine : ce service n'envoie que des GET et n'est joignable que depuis le reseau monitoring.
+  containers:
+    <<: *service
+    image: energyflow-api:1.0.0
+    profiles: [monitoring]
+    user: "0:0"
+    command: ["python", "-m", "monitoring.container_exporter"]
+    environment: {COMPOSE_PROJECT: energyflow}
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    networks: [monitoring]
+    healthcheck: {disable: true}
+
+  # --- Travaux a la demande (profil jobs) : docker compose run --rm <service> ---
+  pipeline:
+    <<: *job
+    profiles: [jobs]
+    command: ["python", "-m", "dvc", "repro"]
+    depends_on:
+      mlflow: {condition: service_healthy}
+
+  drift:
+    <<: *job
+    profiles: [jobs]
+    command: ["python", "-m", "monitoring.drift.report"]
+    depends_on:
+      mlflow: {condition: service_healthy}
+
+  retrain:
+    <<: *job
+    profiles: [jobs]
+    command: ["python", "-m", "monitoring.retraining"]
+    depends_on:
+      api: {condition: service_healthy}
+
+  # Services d'origine de la personne 2 : sorties separees dans docker-output/.
+  ml:
+    <<: *job
+    profiles: [jobs]
+    working_dir: /app
+    volumes:
+      - ./data:/app/data:ro
+      - ./docker-output/models:/app/models
+      - ./docker-output/artifacts:/app/artifacts
+    command:
+      - sh
+      - -ec
+      - |
+        python -m monprojet.features
+        python scripts/run_eda.py
+        cp notebooks/01_energy_eda.ipynb artifacts/
+        python -m monprojet.train
+        python -m monprojet.evaluate
+  prepare:
+    <<: *job
+    profiles: [jobs]
+    working_dir: /app
+    volumes:
+      - ./data:/app/data
+    command: ["sh", "-ec", "python scripts/download_data.py && python scripts/prepare_data.py"]
+
+networks:
+  backend:
+  monitoring:
+
+volumes:
+  prometheus_data:
+  grafana_data:

@@ -1,0 +1,20 @@
+{
+  "model": "EnergyFlow-Forecaster",
+  "version": 2,
+  "run_id": "edbf1a8952684491b5ca3f7882d9f513",
+  "alias": "candidate",
+  "checks": {
+    "artifacts_available": true,
+    "evaluation_documented": true,
+    "input_schema": true,
+    "evaluation_matches_data": true,
+    "validation_gain": true,
+    "validation_coverage": true,
+    "validation_no_crossing": true,
+    "test_gain": true,
+    "test_coverage": true,
+    "test_no_crossing": true
+  },
+  "eligible": true,
+  "note": "La promotion (avec tests) reste manuelle : python -m monprojet.mlops.promotion"
+}

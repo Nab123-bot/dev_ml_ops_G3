@@ -1,0 +1,114 @@
+stages:
+  ingest:
+    cmd: python scripts/download_data.py
+    deps: [scripts/download_data.py, monprojet/config.py]
+    outs:
+      - data/raw/electricity_cleaned.csv: {persist: true}
+      - data/raw/metadata.csv: {persist: true}
+      - data/raw/weather.csv: {persist: true}
+  validate:
+    cmd: python -m monprojet.mlops.pipeline validate
+    deps:
+      - monprojet/config.py
+      - monprojet/mlops/tracking.py
+      - data/raw/electricity_cleaned.csv
+      - data/raw/metadata.csv
+      - data/raw/weather.csv
+      - monprojet/mlops/pipeline.py
+    outs:
+      - reports/raw_validation.json
+  prepare:
+    cmd: python scripts/prepare_data.py
+    deps:
+      - monprojet/config.py
+      - data/raw/electricity_cleaned.csv
+      - data/raw/metadata.csv
+      - data/raw/weather.csv
+      - reports/raw_validation.json
+      - scripts/prepare_data.py
+      - monprojet/cleaning.py
+      - monprojet/ingestion.py
+      - monprojet/validation.py
+      - monprojet/quality_report.py
+    params: [data]
+    outs:
+      - data/interim/electricity_harmonized.parquet
+      - data/processed/energy_hourly.parquet
+      - data/processed/quality_report.json
+  features:
+    cmd: python -m monprojet.mlops.pipeline features
+    deps:
+      - monprojet/config.py
+      - monprojet/mlops/pipeline.py
+      - data/processed/energy_hourly.parquet
+      - monprojet/features.py
+      - monprojet/data.py
+    outs:
+      - data/processed/features.parquet
+  train:
+    cmd: python -m monprojet.mlops.pipeline train
+    deps:
+      - monprojet/config.py
+      - monprojet/evaluate.py
+      - monprojet/mlops/pipeline.py
+      - reports/raw_validation.json
+      - data/processed/energy_hourly.parquet
+      - data/processed/features.parquet
+      - monprojet/train.py
+      - monprojet/models.py
+      - monprojet/optimization.py
+      - monprojet/preprocessing.py
+      - monprojet/baselines.py
+      - monprojet/features.py
+      - monprojet/data.py
+      - monprojet/mlops/tracking.py
+    params: [project.seed, split, training, mlflow]
+    outs:
+      - models/model.joblib
+      - models/quantiles.joblib
+      - models/comparison.csv
+      - models/metrics.json
+      - models/best_params.json
+      - models/feature_schema.json
+      - models/model_metadata.json
+      - models/predictions_test.parquet
+      - models/mlflow_run.json
+  evaluate:
+    cmd: python -m monprojet.mlops.pipeline evaluate
+    deps:
+      - monprojet/config.py
+      - monprojet/data.py
+      - monprojet/features.py
+      - monprojet/baselines.py
+      - monprojet/train.py
+      - monprojet/mlops/tracking.py
+      - data/processed/energy_hourly.parquet
+      - models/model.joblib
+      - models/quantiles.joblib
+      - models/metrics.json
+      - models/feature_schema.json
+      - models/model_metadata.json
+      - models/predictions_test.parquet
+      - models/mlflow_run.json
+      - monprojet/evaluate.py
+      - monprojet/diagnostics.py
+      - monprojet/predict.py
+      - monprojet/mlops/pipeline.py
+    params: [project.seed, split, mlflow]
+    outs:
+      - models/forecast_daily.parquet
+    metrics:
+      - reports/evaluation.json: {cache: false}
+  register:
+    cmd: python -m monprojet.mlops.pipeline register
+    deps:
+      - monprojet/config.py
+      - monprojet/mlops/pipeline.py
+      - monprojet/mlops/tracking.py
+      - models/mlflow_run.json
+      - reports/evaluation.json
+      - monprojet/mlops/registry.py
+      - monprojet/mlops/validation.py
+    params: [acceptance, mlflow]
+    outs:
+      - reports/decision.json: {cache: false}

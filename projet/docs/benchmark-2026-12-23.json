@@ -1,0 +1,98 @@
+{
+  "at": "2026-12-23T00:38:55+00:00",
+  "system": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+  "docker": "29.10.1",
+  "cpus": "4",
+  "memory_gb": 16.9,
+  "restart": {
+    "health_s": 4.88,
+    "ready_s": 10.25
+  },
+  "model_load_s": 5.47,
+  "idle": {
+    "energyflow-mlflow-1": {
+      "cpu": "0.36%",
+      "memory": "366.1MiB"
+    },
+    "energyflow-frontend-1": {
+      "cpu": "0.65%",
+      "memory": "68.29MiB"
+    },
+    "energyflow-grafana-1": {
+      "cpu": "1.72%",
+      "memory": "272.8MiB"
+    },
+    "energyflow-api-1": {
+      "cpu": "0.24%",
+      "memory": "264.6MiB"
+    },
+    "energyflow-prometheus-1": {
+      "cpu": "0.37%",
+      "memory": "32.8MiB"
+    },
+    "energyflow-blackbox-1": {
+      "cpu": "0.02%",
+      "memory": "10.99MiB"
+    },
+    "energyflow-containers-1": {
+      "cpu": "0.02%",
+      "memory": "22.92MiB"
+    }
+  },
+  "sequential": {
+    "requests": 60,
+    "mean_s": 0.2225,
+    "p50_s": 0.2209,
+    "p95_s": 0.2703,
+    "max_s": 0.304
+  },
+  "concurrent": {
+    "requests": 60,
+    "clients": 4,
+    "mean_s": 0.9553,
+    "p50_s": 0.9623,
+    "p95_s": 1.1726,
+    "max_s": 1.2038,
+    "forecasts_per_s": 4.11
+  },
+  "under_load": {
+    "energyflow-mlflow-1": {
+      "cpu": "0.67%",
+      "memory": "366.8MiB"
+    },
+    "energyflow-frontend-1": {
+      "cpu": "0.64%",
+      "memory": "68.48MiB"
+    },
+    "energyflow-grafana-1": {
+      "cpu": "1.79%",
+      "memory": "273.1MiB"
+    },
+    "energyflow-api-1": {
+      "cpu": "105.35%",
+      "memory": "463.4MiB"
+    },
+    "energyflow-prometheus-1": {
+      "cpu": "0.31%",
+      "memory": "32.79MiB"
+    },
+    "energyflow-blackbox-1": {
+      "cpu": "0.00%",
+      "memory": "11.53MiB"
+    },
+    "energyflow-containers-1": {
+      "cpu": "0.01%",
+      "memory": "22.95MiB"
+    }
+  },
+  "batch": {
+    "size": 20,
+    "seconds": 3.44
+  },
+  "image_mb": {
+    "energyflow-api:1.0.0": 790,
+    "energyflow-frontend:1.0.0": 709,
+    "energyflow-mlflow:3.19.0": 942,
+    "energyflow-ml:py312": 2923
+  }
+}

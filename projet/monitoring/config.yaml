@@ -1,0 +1,16 @@
+# Seuils du monitoring. Chacun peut etre remplace par une variable d'environnement
+# ENERGYFLOW_THRESHOLD_<NOM>, par exemple ENERGYFLOW_THRESHOLD_PSI_MAX=0.3.
+# Les criteres de performance (gain, couverture) ne sont PAS ici : ils viennent de params.yaml.
+thresholds:
+  # --- Service
+  error_rate_max: 0.05          # 5 % de reponses 5xx : une panne franche, pas un incident isole
+  latency_p95_max_seconds: 2.0  # confort d'usage du tableau de bord ; a comparer aux mesures du rapport
+  # --- Derive des donnees (tailles d'effet et non p-values : avec des milliers d'heures,
+  #     un test de Kolmogorov-Smirnov declare significatif un ecart sans portee pratique)
+  psi_max: 0.2                  # usage courant du PSI : > 0,2 = changement notable
+  ks_max: 0.1                   # ecart maximal entre fonctions de repartition
+  missing_rate_delta_max: 0.05  # +5 points de valeurs manquantes
+  drifted_share_max: 0.3        # alerte si plus de 30 % des variables derivent
+  # --- Performance confirmee
+  min_matched_hours: 168        # une semaine complete, tous les jours et heures representes
+  mae_ratio_max: 1.25           # MAE observee / MAE de test du champion, memes batiments

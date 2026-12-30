@@ -1,0 +1,113 @@
+# Tests unitaires des alertes : promtool test rules alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: service en panne
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api"}', values: "1x4 0x20"}
+      - {series: 'energyflow_model_loaded', values: "0x24"}
+      - {series: 'probe_success{job="availability", service="mlflow"}', values: "0x24"}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: ApiIndisponible, exp_alerts: []}
+      - eval_time: 3m
+        alertname: ApiIndisponible
+        exp_alerts:
+          - exp_labels: {severity: critical, job: api}
+            exp_annotations:
+              summary: "L'API ne repond plus"
+              action: "docker compose ps ; docker compose logs --tail 100 api"
+      - eval_time: 3m
+        alertname: ModeleIndisponible
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Aucun modele champion charge : /predict repond 503"
+              action: "Verifier MLflow, puis l'alias champion (docs/monitoring-guide.md)"
+      - eval_time: 3m
+        alertname: ServiceIndisponible
+        exp_alerts:
+          - exp_labels: {severity: warning, job: availability, service: mlflow}
+            exp_annotations:
+              summary: "Service mlflow injoignable"
+              action: "docker compose logs --tail 100 mlflow"
+
+  - name: erreurs et lenteur
+    interval: 15s
+    input_series:
+      - {series: 'energyflow_http_requests_total{endpoint="/predict", status="500"}', values: "0+1x60"}
+      - {series: 'energyflow_http_requests_total{endpoint="/predict", status="200"}', values: "0+9x60"}
+      - {series: 'energyflow_threshold{name="error_rate_max"}', values: "0.05x60"}
+      - {series: 'energyflow_http_request_duration_seconds_bucket{endpoint="/predict", le="2"}', values: "0x60"}
+      - {series: 'energyflow_http_request_duration_seconds_bucket{endpoint="/predict", le="5"}', values: "0+10x60"}
+      - {series: 'energyflow_http_request_duration_seconds_bucket{endpoint="/predict", le="+Inf"}', values: "0+10x60"}
+      - {series: 'energyflow_threshold{name="latency_p95_max_seconds"}', values: "2x60"}
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TauxErreurEleve
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "10% des requetes echouent (5xx)"
+              action: "docker compose logs --tail 100 api"
+      - eval_time: 10m
+        alertname: LatenceExcessive
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "p95 de /predict : 4.85s"
+              action: "Verifier la charge CPU dans Infrastructure Monitoring"
+
+  - name: fonctionnement normal, aucune alerte
+    interval: 15s
+    input_series:
+      - {series: 'up{job="api"}', values: "1x60"}
+      - {series: 'energyflow_http_requests_total{status="200"}', values: "0+9x60"}
+      - {series: 'energyflow_http_requests_total{status="422"}', values: "0+9x60"}
+      - {series: 'energyflow_threshold{name="error_rate_max"}', values: "0.05x60"}
+      - {series: 'energyflow_data_drift_share', values: "0.1x60"}
+      - {series: 'energyflow_threshold{name="drifted_share_max"}', values: "0.3x60"}
+      - {series: 'energyflow_performance{metric="coverage"}', values: "0.8x60"}
+      - {series: 'energyflow_threshold{name="coverage_min"}', values: "0.75x60"}
+      - {series: 'energyflow_threshold{name="coverage_max"}', values: "0.85x60"}
+      - {series: 'energyflow_performance_matched_hours', values: "500x60"}
+      - {series: 'energyflow_threshold{name="min_matched_hours"}', values: "168x60"}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: ApiIndisponible, exp_alerts: []}
+      - {eval_time: 10m, alertname: TauxErreurEleve, exp_alerts: []}
+      - {eval_time: 10m, alertname: DeriveDonneesImportante, exp_alerts: []}
+      - {eval_time: 10m, alertname: CouvertureHorsCriteres, exp_alerts: []}
+
+  - name: modele degrade
+    interval: 15s
+    input_series:
+      - {series: 'energyflow_data_drift_share', values: "0.5x10"}
+      - {series: 'energyflow_threshold{name="drifted_share_max"}', values: "0.3x10"}
+      - {series: 'energyflow_performance_degraded', values: "1x10"}
+      - {series: 'energyflow_performance{metric="coverage"}', values: "0.6x10"}
+      - {series: 'energyflow_threshold{name="coverage_min"}', values: "0.75x10"}
+      - {series: 'energyflow_threshold{name="coverage_max"}', values: "0.85x10"}
+      - {series: 'energyflow_performance_matched_hours', values: "500x10"}
+      - {series: 'energyflow_threshold{name="min_matched_hours"}', values: "168x10"}
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: DeriveDonneesImportante
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "50% des variables derivent"
+              action: "Lire le rapport ; une derive ne prouve pas une baisse de performance"
+      - eval_time: 1m
+        alertname: PerformanceDegradee
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Deterioration confirmee sur valeurs reelles"
+              action: "python -m monitoring.retraining, ou rollback (docs/gouvernance.md)"
+      - eval_time: 1m
+        alertname: CouvertureHorsCriteres
+        exp_alerts:
+          - exp_labels: {severity: warning, metric: coverage}
+            exp_annotations:
+              summary: "Couverture Q10-Q90 de 60%, hors de l'intervalle de params.yaml"
+              action: "Signaler a la personne 2 (calibration des quantiles)"

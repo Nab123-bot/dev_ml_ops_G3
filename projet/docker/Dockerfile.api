@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+# API FastAPI. Contexte de construction : projet/ (voir docker-compose.yml).
+FROM python:3.12-slim-bookworm AS build
+COPY docker/requirements-api.txt /tmp/requirements.txt
+# Secret facultatif pip_ca : certificat d'un proxy d'entreprise, jamais copie dans l'image.
+RUN --mount=type=secret,id=pip_ca \
+    if [ -s /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi \
+    && python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --no-compile --require-hashes -r /tmp/requirements.txt \
+    && find /opt/venv -type d -name tests -prune -exec rm -rf {} + \
+    && rm -rf /opt/venv/lib/python3.12/site-packages/pip*
+# LightGBM demande libgomp.so.1 : celle fournie avec scikit-learn evite un paquet systeme.
+RUN ln -s /opt/venv/lib/python3.12/site-packages/scikit_learn.libs/libgomp-*.so* /opt/venv/lib/libgomp.so.1
+
+FROM python:3.12-slim-bookworm
+ENV PATH=/opt/venv/bin:$PATH LD_LIBRARY_PATH=/opt/venv/lib HOME=/tmp \
+    PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MLFLOW_DISABLE_TELEMETRY=true \
+    MLFLOW_HTTP_REQUEST_MAX_RETRIES=2 MLFLOW_HTTP_REQUEST_TIMEOUT=20
+WORKDIR /app
+COPY --from=build /opt/venv /opt/venv
+COPY params.yaml ./
+COPY monprojet/ monprojet/
+COPY monitoring/ monitoring/
+COPY api/ api/
+# Dossiers inscriptibles quel que soit l'UID choisi dans docker-compose.yml.
+RUN mkdir -p data models monitoring_data && chmod 1777 models monitoring_data
+USER 1000:1000
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
+    CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
